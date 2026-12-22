@@ -145,6 +145,8 @@
 ## 
 ## 🧩六、节点订阅器部署  [Vercel部署视频教程](https://www.youtube.com/playlist?list=PLGVQi7TjHKXZGODTvB8DEervrmHANQ1AR) [Cloudfare部署视频教程](https://youtu.be/f8ZTvv4u3Pw)
 
+### 🚀节点订阅器项目地址 [am-cf-tunnel-sub](https://github.com/amclubs/am-cf-tunnel-sub)
+
 #### `①` Vercel方式部署 [视频教程](https://www.youtube.com/watch?v=i-XnnP-MptY&t=596s)
 <details>
 <summary>点击展开/收起</summary>
@@ -298,9 +300,12 @@
 ### 🙏感谢
 [3Kmfi6HP](https://github.com/3Kmfi6HP/EDtunnel)、[ACL4SSR](https://github.com/ACL4SSR/ACL4SSR/tree/master/Clash/config)
 
-###  🌟推荐
-**【流量光】** 中转+专线高速机场 (**9.9元300G每月**) (**75元包年每月300G**) (**55元1000GB不限时**)✅畅爽晚高峰 解锁ChatGPT、全流媒体(送小火箭)
-</br>🌐官网：[https://llgjc.org](https://llgjc.org/#/register?code=bIUDEPTu)
+###  🌟机场推荐
+【糖果云】🌐官网：<a href="https://candytally.pro/web/#/login?code=vPvpo7tl">candytally.com</a>
+</br>
+✅送Emby|晚高峰8K|解锁流媒体GPT|专线🎁8折码：<code>candytally</code>
+</br>
+💰558元一年/每月600G 94元1200G/每月 54元600G/每月 
 
 # 
 <center>

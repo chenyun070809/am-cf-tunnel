@@ -7,24 +7,24 @@
 
 let id = atob('ZWM4NzJkOGYtNzJiMC00YTA0LWI2MTItMDMyN2Q4NWUxOGVk');
 
-let pnum = atob('NDQz');
 let paddrs = [
     atob('cHJveHlpcC5hbWNsdWJzLmNhbWR2ci5vcmc='),
     atob('cHJveHlpcC5hbWNsdWJzLmtvem93LmNvbQ==')
 ];
-let paddr = paddrs[Math.floor(Math.random() * paddrs.length)];
-let pDomain = [];
+let paddrDefaul = paddrs[Math.floor(Math.random() * paddrs.length)];
+let pnumDefaul = atob('NDQz');
+let pDomainDefaul = [];
 
-let p64 = true;
+let p64Defaul = false;
 let p64DnUrl = atob('aHR0cHM6Ly8xLjEuMS4xL2Rucy1xdWVyeQ==');
-let p64Prefix = atob('MjYwMjpmYzU5OmIwOjY0Ojo=');
-let p64Domain = [];
+let p64PrefixDefaul = atob('MjYwMjpmYzU5OmIwOjY0Ojo=');
+let p64DomainDefaul = [];
 
-let s5 = '';
-let s5Enable = false;
-let parsedS5 = {};
+let s5Defaul = '';
+let s5EnableDefaul = false;
+let parsedS5Defaul = {};
 
-let durl = atob('aHR0cHM6Ly9za3kucmV0aGlua2Rucy5jb20vMTotUGZfX19fXzlfOEFfQU1BSWdFOGtNQUJWRERtS09IVEFLZz0=');
+let durlDefaul = atob('aHR0cHM6Ly9za3kucmV0aGlua2Rucy5jb20vMTotUGZfX19fXzlfOEFfQU1BSWdFOGtNQUJWRERtS09IVEFLZz0=');
 let fname = atob('5pWw5a2X5aWX5Yip');
 const dataTypeTr = 'EBMbCxUX';
 let enableLog = false;
@@ -45,50 +45,20 @@ export default {
     async fetch(request, env, ctx) {
         try {
             let { ID, PADDR, P64, P64PREFIX, S5, D_URL, ENABLE_LOG } = env;
-
             const kvCheckResponse = await check_kv(env);
             let kvData = {};
             if (!kvCheckResponse) {
                 kvData = await get_kv(env) || {};
                 log(`[fetch]--> kv_id = ${kvData.kv_id}, kv_pDomain = ${JSON.stringify(kvData.pDomain)}, kv_p64Domain = ${JSON.stringify(kvData.kv_p64Domain)}`);
             }
-
             const url = new URL(request.url);
             enableLog = url.searchParams.get('ENABLE_LOG') || ENABLE_LOG || enableLog;
             id = (kvData.kv_id || ID || id).toLowerCase();
             log(`[fetch]--> id = ${id}`);
-
-            paddr = url.searchParams.get('PADDR') || PADDR || paddr;
-            if (paddr) {
-                const [ip, port] = paddr.split(':');
-                paddr = ip;
-                pnum = port || pnum;
-            }
-            pDomain = kvData.kv_pDomain || pDomain;
-            log(`[fetch]--> pDomain = ${JSON.stringify(pDomain)}`);
-
-            p64 = url.searchParams.get('P64') || P64 || p64;
-            p64Prefix = url.searchParams.get('P64PREFIX') || P64PREFIX || p64Prefix;
-            p64Domain = kvData.kv_p64Domain || p64Domain;
-            log(`[fetch]--> p64Domain = ${JSON.stringify(p64Domain)}`);
-
-            s5 = url.searchParams.get('S5') || S5 || s5;
-            parsedS5 = await requestParserFromUrl(s5, url);
-            if (parsedS5) {
-                s5Enable = true;
-            }
-
-            durl = url.searchParams.get('D_URL') || D_URL || durl;
-            let prType = url.searchParams.get(atob('UFJPVF9UWVBF'));
-            if (prType) {
-                prType = prType.toLowerCase();
-            }
+            const config = await resolveConfig(request, env, kvData);
 
             if (request.headers.get('Upgrade') === 'websocket') {
-                if (prType === xorDe(dataTypeTr, 'datatype')) {
-                    return await websvcExecutorTr(request);
-                }
-                return await websvcExecutor(request);
+                return await websvcExecutor(request, config);
             }
             switch (url.pathname.toLowerCase()) {
                 case '/': {
@@ -113,6 +83,73 @@ export default {
 
 
 /** ---------------------tools------------------------------ */
+async function resolveConfig(request, env, kvData) {
+    const url = new URL(request.url);
+    const rawPaddr = url.searchParams.get('PADDR') ?? env.PADDR ?? paddrDefaul;
+    const { hostname: paddr, port: pnum } = parseProxyAddress(rawPaddr, pnumDefaul);
+    const rawP64 = url.searchParams.get('P64') ?? env.P64 ?? p64Defaul;
+    const s5 = url.searchParams.get('S5') ?? env.S5 ?? s5Defaul;
+    const parsedS5 = (await requestParserFromUrl(s5, url)) ?? parsedS5Defaul;
+    const s5Enable = parsedS5 && Object.keys(parsedS5).length > 0;
+    let prType = url.searchParams.get(atob('UFJPVF9UWVBF')) ?? env.PROT_TYPE ?? '';
+    if (prType) {
+        prType = String(prType).trim().toLowerCase();
+    }
+    const parseNumberOption = (name, defaultValue, min, max) => {
+        const value = Number(url.searchParams.get(name) ?? env[name] ?? defaultValue);
+        if (!Number.isFinite(value)) return defaultValue;
+        return Math.min(max, Math.max(min, Math.floor(value)));
+    };
+
+    const config = {
+        paddr,
+        pnum,
+        pDomain: kvData.kv_pDomain ?? pDomainDefaul,
+        p64: String(rawP64).toLowerCase() === 'true',
+        p64Prefix: url.searchParams.get('P64PREFIX') ?? env.P64PREFIX ?? p64PrefixDefaul,
+        p64Domain: kvData.kv_p64Domain ?? p64DomainDefaul,
+        s5,
+        parsedS5,
+        s5Enable,
+        durl: url.searchParams.get('D_URL') ?? env.D_URL ?? durlDefaul,
+        tcpConnectTimeout: parseNumberOption('TCP_CONNECT_TIMEOUT', TCP_CONNECT_TIMEOUT_MS, 250, 10000),
+        tcpDirectConcurrency: parseNumberOption('TCP_CONCURRENT_DIAL', TCP_DIRECT_CONCURRENCY, 1, 4),
+        tcpProxyConcurrency: parseNumberOption('PROXY_CONCURRENT_DIAL', TCP_PROXY_CONCURRENCY, 1, 4),
+        prType
+    };
+    log(`[config]-->[${Date.now()}]`, JSON.stringify(config));
+    return config;
+}
+
+function parseProxyAddress(value, defaultPort = '443') {
+    const input = String(value ?? '').trim();
+    if (!input) return { hostname: '', port: defaultPort };
+
+    // Bracketed IPv6 may include an explicit port: [2001:db8::1]:2053
+    const bracketedIPv6 = input.match(/^\[([0-9a-f:.]+)\](?::(\d+))?$/i);
+    if (bracketedIPv6) {
+        const port = bracketedIPv6[2] || defaultPort;
+        const portNumber = Number(port);
+        if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+            throw new Error(`Invalid PADDR port: ${port}`);
+        }
+        return { hostname: bracketedIPv6[1], port: portNumber };
+    }
+
+    // An unbracketed IPv6 address has multiple colons; treat it as a host
+    // without a port. Require brackets when an IPv6 port is specified.
+    const colonCount = (input.match(/:/g) || []).length;
+    if (colonCount > 1) return { hostname: input, port: Number(defaultPort) };
+
+    const hostPort = input.match(/^([^:]+)(?::(\d+))?$/);
+    if (!hostPort) throw new Error(`Invalid PADDR address: ${input}`);
+    const port = Number(hostPort[2] || defaultPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error(`Invalid PADDR port: ${hostPort[2]}`);
+    }
+    return { hostname: hostPort[1], port };
+}
+
 function log(...args) {
     if (enableLog) console.log(...args);
 }
@@ -240,12 +277,23 @@ function xorDe(b64, key) {
     return decoder.decode(out);
 }
 
-async function getDomainToRouteX(addressRemote, portRemote, s5Enable, p64Flag = false) {
-    let finalTargetHost = addressRemote;
-    let finalTargetPort = portRemote;
+function isIpAddress(str) {
+    const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/;
+    const ipv6 = /^[0-9a-fA-F:]+$/;
+    return ipv4.test(str) || ipv6.test(str);
+}
+
+async function getDomainToRouteX(addressRemote, portRemote, p64Flag = false, config) {
+    let finalHost = addressRemote;
+    let finalPort = portRemote;
     try {
-        log(`[getDomainToRouteX]--> paddr=${paddr}, p64Prefix=${p64Prefix}, addressRemote=${addressRemote}, p64=${p64}`);
-        log(`[getDomainToRouteX]--> pDomain=${JSON.stringify(pDomain)}, p64Domain=${JSON.stringify(p64Domain)}`);
+        log(`[getDomainToRouteX]--> paddr=${config.paddr}, p64Prefix=${config.p64Prefix}, addressRemote=${addressRemote}, p64=${config.p64}`);
+        log(`[getDomainToRouteX]--> pDomain=${JSON.stringify(config.pDomain)}, p64Domain=${JSON.stringify(config.p64Domain)}`);
+
+        // if (isIpAddress(addressRemote)) {
+        //     log(`[getDomainToRouteX] Skip DNS resolve because target is IP`);
+        //     return { finalHost, finalPort };
+        // }
 
         const safeMatch = (domains, target) => {
             try {
@@ -256,42 +304,43 @@ async function getDomainToRouteX(addressRemote, portRemote, s5Enable, p64Flag = 
             }
         };
 
-        const resultDomain = safeMatch(pDomain, addressRemote);
-        const result64Domain = safeMatch(p64Domain, addressRemote);
+        const resultDomain = safeMatch(config.pDomain, addressRemote);
+        const result64Domain = safeMatch(config.p64Domain, addressRemote);
         log(`[getDomainToRouteX]--> match pDomain=${resultDomain}, match p64Domain=${result64Domain}, p64Flag=${p64Flag}`);
 
-        if (s5Enable) {
+        if (config.s5Enable) {
             log(`[getDomainToRouteX]--> s5Enable=true, use remote directly`);
         } else if (resultDomain) {
-            finalTargetHost = paddr;
-            finalTargetPort = pnum || portRemote;
-            log(`[getDomainToRouteX]--> Matched pDomain, use paddr=${finalTargetHost}, port=${finalTargetPort}`);
-        } else if (result64Domain || (p64Flag && p64)) {
+            finalHost = config.paddr;
+            finalPort = config.pnum || portRemote;
+            log(`[getDomainToRouteX]--> Matched pDomain, use paddr=${finalHost}, port=${finalPort}`);
+        } else if (result64Domain || (p64Flag && config.p64)) {
             try {
-                finalTargetHost = await resolveDomainToRouteX(addressRemote);
-                finalTargetPort = portRemote;
-                log(`[getDomainToRouteX]--> Resolved p64Domain via resolveDomainToRouteX: ${finalTargetHost}`);
+                finalHost = await resolveDomainToRouteX(addressRemote, config);
+                finalPort = portRemote;
+                log(`[getDomainToRouteX]--> Resolved p64Domain via resolveDomainToRouteX: ${finalHost}`);
             } catch (err) {
                 log(`[retry]--> resolveDomainToRouteX failed: ${err.message}`);
-                finalTargetHost = paddr || addressRemote;
-                finalTargetPort = pnum || portRemote;
+                finalHost = config.paddr || addressRemote;
+                finalPort = config.pnum || portRemote;
             }
         } else if (p64Flag) {
-            finalTargetHost = paddr || addressRemote;
-            finalTargetPort = portRemote;
-            log(`[getDomainToRouteX]--> fallback by p64Flag, host=${finalTargetHost}, port=${finalTargetPort}`);
+            finalHost = config.paddr || addressRemote;
+            finalPort = portRemote;
+            log(`[getDomainToRouteX]--> fallback by p64Flag, host=${finalHost}, port=${finalPort}`);
         }
 
-        log(`[getDomainToRouteX]--> Final target: ${finalTargetHost}:${finalTargetPort}`);
-        return { finalTargetHost, finalTargetPort };
+        log(`[getDomainToRouteX]--> Final target: ${finalHost}:${finalPort}`);
+        return { finalHost, finalPort };
     } catch (err) {
         log(`[fatal]--> getDomainToRouteX failed: ${err.message}`);
         if (p64Flag) {
-            finalTargetHost = paddr || addressRemote;
-            finalTargetPort = portRemote;
-            log(`[fatal-fallback]--> fallback by p64Flag, host=${finalTargetHost}, port=${finalTargetPort}`);
+            finalHost = config.paddr || addressRemote;
+            finalPort = portRemote;
+            log(`[fatal-fallback]--> fallback by p64Flag, host=${finalHost}, port=${finalPort}`);
         }
-        return { finalTargetHost, finalTargetPort };
+        log(`[getDomainToRouteX]--> Final target: ${finalHost}:${finalPort}`);
+        return { finalHost, finalPort };
     }
 }
 
@@ -319,7 +368,7 @@ function matchesDomainPattern(hostname, pattern) {
     return true;
 }
 
-async function resolveDomainToRouteX(domain) {
+async function resolveDomainToRouteX(domain, config) {
     try {
         log(`[resolveDomainToRouteX] Starting domain resolution: ${domain}`);
         const response = await fetch(`${p64DnUrl}?name=${domain}&type=A`, {
@@ -339,7 +388,7 @@ async function resolveDomainToRouteX(domain) {
         }
         const ipv4 = aRecord.data;
         log(`[resolveDomainToRouteX] Found IPv4 address: ${ipv4}`);
-        const ipv6 = convertToRouteX(ipv4);
+        const ipv6 = convertToRouteX(ipv4, config);
         log(`[resolveDomainToRouteX] Converted IPv6 address: ${ipv6}`);
         return ipv6;
     } catch (err) {
@@ -348,7 +397,7 @@ async function resolveDomainToRouteX(domain) {
     }
 }
 
-function convertToRouteX(ipv4Address) {
+function convertToRouteX(ipv4Address, config) {
     const parts = ipv4Address.trim().split('.');
     if (parts.length !== 4) {
         throw new Error('Invalid IPv4 address');
@@ -361,13 +410,13 @@ function convertToRouteX(ipv4Address) {
         return num.toString(16).padStart(2, '0');
     });
 
-    let withBrackets = true
-    log(`[convertToRouteX] p64Prefix--->: ${p64Prefix}`);
-    if (!p64Prefix || typeof p64Prefix !== 'string' || !p64Prefix.includes('::')) {
+    let withBrackets = true;
+    log(`[convertToRouteX] p64Prefix--->: ${config.p64Prefix}`);
+    if (!config.p64Prefix || typeof config.p64Prefix !== 'string' || !config.p64Prefix.includes('::')) {
         throw new Error('[convertToRouteX] Invalid manual prefix; must be a valid IPv6 prefix');
     }
     const ipv6Tail = `${hexParts[0]}${hexParts[1]}:${hexParts[2]}${hexParts[3]}`.toLowerCase();
-    const fullIPv6 = `${p64Prefix}${ipv6Tail}`;
+    const fullIPv6 = `${config.p64Prefix}${ipv6Tail}`;
     return withBrackets ? `[${fullIPv6}]` : fullIPv6;
 }
 
@@ -389,7 +438,7 @@ function stringToArray(str) {
         WINDOW = false;
     }
     var WEB_WORKER = !WINDOW && typeof self === 'object';
-    var NODE_JS = !root.JS_SHA256_NO_NODE_JS && typeof process === 'object' && process.versions && process.versions.node;
+    var NODE_JS = !root.JS_SHA256_NO_NODE_JS && typeof require === 'function' && typeof process === 'object' && process.versions && process.versions.node;
     if (NODE_JS) {
         root = global;
     } else if (WEB_WORKER) {
@@ -1017,10 +1066,24 @@ async function show_kv_page(env) {
 /** -------------------websvc logic-------------------------------- */
 const WS_READY_STATE_OPEN = 1;
 const WS_READY_STATE_CLOSING = 2;
-async function websvcExecutor(request) {
+const UPLOAD_BATCH_TARGET_BYTES = 20 * 1024;
+const UPLOAD_QUEUE_MAX_BYTES = 16 * 1024 * 1024;
+const UPLOAD_QUEUE_MAX_ITEMS = 4096;
+const DOWNLOAD_CHUNK_MAX_BYTES = 32 * 1024;
+const DOWNLOAD_BUFFER_DELAY_MS = 1;
+const UPLOAD_DRAIN_TIMEOUT_MS = 1000;
+const TCP_CONNECT_TIMEOUT_MS = 1000;
+const TCP_DIRECT_CONCURRENCY = 2;
+const TCP_PROXY_CONCURRENCY = 1;
+async function websvcExecutor(request, config) {
     const webSocketPair = new WebSocketPair();
     const [client, webSocket] = Object.values(webSocketPair);
-    webSocket.accept();
+    webSocket.binaryType = 'arraybuffer';
+    try {
+        webSocket.accept({ allowHalfOpen: true });
+    } catch (error) {
+        webSocket.accept();
+    }
 
     let address = '';
     let portWithRandomLog = '';
@@ -1028,41 +1091,96 @@ async function websvcExecutor(request) {
     const log = (/** @type {string} */ info, /** @type {string | undefined} */ event) => {
         console.log(`[${currentDate} ${address}:${portWithRandomLog}] ${info}`, event || '');
     };
+    const remoteSocketWapper = createRemoteSocketWrapper(log, () => closeDataStream(webSocket));
+    let udpStreamHandler = null;
     const earlyDataHeader = request.headers.get('sec-websocket-protocol') || '';
-    const readableWebSocketStream = websvcStream(webSocket, earlyDataHeader, log);
-
-    /** @type {{ value: import("@cloudflare/workers-types").Socket | null}}*/
-    let remoteSocketWapper = {
-        value: null,
-    };
-    let udpStreamWrite = null;
+    const readableWebSocketStream = websvcStream(webSocket, earlyDataHeader, log, (reason) => {
+        udpStreamHandler?.close(reason);
+        remoteSocketWapper.close(reason);
+    });
     let isDns = false;
+    const trojanType = xorDe(dataTypeTr, 'datatype');
+    let protocolType = config.prType === trojanType ? trojanType : config.prType === 'vless' ? 'vless' : null;
+    let requestHeaderBuffer = new Uint8Array(0);
 
     readableWebSocketStream.pipeTo(new WritableStream({
         async write(chunk, controller) {
-            if (isDns && udpStreamWrite) {
-                return udpStreamWrite(chunk);
+
+            if (isDns && udpStreamHandler) {
+                return udpStreamHandler.write(chunk);
             }
-            if (remoteSocketWapper.value) {
-                const writer = remoteSocketWapper.value.writable.getWriter()
-                await writer.write(chunk);
-                writer.releaseLock();
+            if (remoteSocketWapper.value || remoteSocketWapper.connectingPromise) {
+                await remoteSocketWapper.write(chunk);
+                return;
+            }
+
+            const data = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            if (requestHeaderBuffer.byteLength + data.byteLength > 64 * 1024) {
+                throw new Error('request header is too large');
+            }
+            const mergedHeader = new Uint8Array(requestHeaderBuffer.byteLength + data.byteLength);
+            mergedHeader.set(requestHeaderBuffer);
+            mergedHeader.set(data, requestHeaderBuffer.byteLength);
+            requestHeaderBuffer = mergedHeader;
+
+            if (!protocolType) {
+                if (requestHeaderBuffer.byteLength >= 18) {
+                    try {
+                        const requestUser = stringify(requestHeaderBuffer.slice(1, 17));
+                        const users = String(id || '').split(',').map(user => user.trim());
+                        if (users.includes(requestUser)) protocolType = 'vless';
+                    } catch (error) { }
+                }
+                if (!protocolType && requestHeaderBuffer.byteLength >= 58) {
+                    if (requestHeaderBuffer[56] === 0x0d && requestHeaderBuffer[57] === 0x0a) {
+                        protocolType = trojanType;
+                    } else {
+                        throw new Error('unable to detect request protocol');
+                    }
+                }
+                if (!protocolType) return;
+                log(`request protocol detected: ${protocolType}`);
+            }
+
+            if (protocolType === trojanType) {
+                const trojanRequest = await handleRequestHeaderTr(requestHeaderBuffer, id);
+                if (trojanRequest.needMore) return;
+                if (trojanRequest.hasError) throw new Error(trojanRequest.message);
+                const {
+                    portRemote = 443,
+                    addressRemote = '',
+                    rawClientData,
+                    isUDP,
+                    addressType,
+                } = trojanRequest;
+                address = addressRemote;
+                portWithRandomLog = `${portRemote} ${isUDP ? 'udp' : 'tcp'} `;
+                requestHeaderBuffer = new Uint8Array(0);
+                if (isUDP) {
+                    isDns = true;
+                    udpStreamHandler = await handleUPOut(webSocket, null, config, trojanType);
+                    await udpStreamHandler.write(rawClientData);
+                    return;
+                }
+                await handleTPOut(remoteSocketWapper, addressRemote, portRemote, rawClientData, webSocket, null, log, addressType, config);
                 return;
             }
 
             const {
                 hasError,
-                //message,
+                needMore,
+                message,
                 portRemote = 443,
                 addressRemote = '',
                 rawDataIndex,
                 channelVersion = new Uint8Array([0, 0]),
                 isUDP,
                 addressType,
-            } = handleRequestHeader(chunk, id);
+            } = handleRequestHeader(requestHeaderBuffer, id);
+            if (needMore) return;
             address = addressRemote;
             portWithRandomLog = `${portRemote} ${isUDP ? 'udp' : 'tcp'} `;
-            log(`handleRequestHeader-->${addressType} Processing TCP outbound connection ${addressRemote}:${portRemote}`);
+            log(`handleRequestHeader-->${addressType} Processing TCP outbound connection ${addressRemote}:${portRemote} portWithRandomLog:${portWithRandomLog}`);
 
             if (hasError) {
                 throw new Error(message);
@@ -1077,25 +1195,31 @@ async function websvcExecutor(request) {
             }
 
             const channelResponseHeader = new Uint8Array([channelVersion[0], 0]);
-            const rawClientData = chunk.slice(rawDataIndex);
+            const rawClientData = requestHeaderBuffer.slice(rawDataIndex);
+            requestHeaderBuffer = new Uint8Array(0);
 
             if (isDns) {
-                const { write } = await handleUPOut(webSocket, channelResponseHeader, log);
-                udpStreamWrite = write;
-                udpStreamWrite(rawClientData);
+                udpStreamHandler = await handleUPOut(webSocket, channelResponseHeader, config);
+                await udpStreamHandler.write(rawClientData);
                 return;
             }
 
-            handleTPOut(remoteSocketWapper, addressRemote, portRemote, rawClientData, webSocket, channelResponseHeader, log, addressType);
+            await handleTPOut(remoteSocketWapper, addressRemote, portRemote, rawClientData, webSocket, channelResponseHeader, log, addressType, config);
         },
-        close() {
+        async close() {
             log(`readableWebSocketStream is close`);
+            await udpStreamHandler?.close();
+            await remoteSocketWapper.closeGracefully();
         },
-        abort(reason) {
+        async abort(reason) {
             log(`readableWebSocketStream is abort`, JSON.stringify(reason));
+            await udpStreamHandler?.close(reason);
+            remoteSocketWapper.close(reason);
         },
     })).catch((err) => {
         log('readableWebSocketStream pipeTo error', err);
+        remoteSocketWapper.close(err);
+        closeDataStream(webSocket);
     });
 
     return new Response(null, {
@@ -1104,32 +1228,38 @@ async function websvcExecutor(request) {
     });
 }
 
-async function websvcExecutorTr(request) {
+async function websvcExecutorTr(request, config) {
     const webSocketPair = new WebSocketPair();
     const [client, webSocket] = Object.values(webSocketPair);
-    webSocket.accept();
+    webSocket.binaryType = 'arraybuffer';
+    try {
+        webSocket.accept({ allowHalfOpen: true });
+    } catch (error) {
+        webSocket.accept();
+    }
 
     let address = "";
     let portWithRandomLog = "";
-    const remoteSocketWrapper = { value: null };
-    let udpStreamWrite = null;
+    let udpStreamHandler = null;
 
     const log = (info, event = "") => {
         console.log(`[${address}:${portWithRandomLog}] ${info}`, event);
     };
+    const remoteSocketWrapper = createRemoteSocketWrapper(log, () => closeDataStream(webSocket));
 
     const earlyDataHeader = request.headers.get("sec-websocket-protocol") || "";
-    const readableWebSocketStream = websvcStream(webSocket, earlyDataHeader, log);
+    const readableWebSocketStream = websvcStream(webSocket, earlyDataHeader, log, (reason) => {
+        udpStreamHandler?.close(reason);
+        remoteSocketWrapper.close(reason);
+    });
 
     const handleStreamData = async (chunk) => {
-        if (udpStreamWrite) {
-            return udpStreamWrite(chunk);
+        if (udpStreamHandler) {
+            return udpStreamHandler.write(chunk);
         }
 
-        if (remoteSocketWrapper.value) {
-            const writer = remoteSocketWrapper.value.writable.getWriter();
-            await writer.write(chunk);
-            writer.releaseLock();
+        if (remoteSocketWrapper.value || remoteSocketWrapper.connectingPromise) {
+            await remoteSocketWrapper.write(chunk);
             return;
         }
 
@@ -1140,17 +1270,27 @@ async function websvcExecutorTr(request) {
             throw new Error(message);
         }
 
-        handleTPOut(remoteSocketWrapper, addressRemote, portRemote, rawClientData, webSocket, null, log, addressType);
+        await handleTPOut(remoteSocketWrapper, addressRemote, portRemote, rawClientData, webSocket, null, log, addressType, config);
     };
 
     readableWebSocketStream.pipeTo(
         new WritableStream({
             write: handleStreamData,
-            close: () => log("readableWebSocketStream is closed"),
-            abort: (reason) => log("readableWebSocketStream is aborted", JSON.stringify(reason)),
+            close: async () => {
+                log("readableWebSocketStream is closed");
+                await udpStreamHandler?.close();
+                await remoteSocketWrapper.closeGracefully();
+            },
+            abort: async (reason) => {
+                log("readableWebSocketStream is aborted", JSON.stringify(reason));
+                await udpStreamHandler?.close(reason);
+                remoteSocketWrapper.close(reason);
+            },
         })
     ).catch((err) => {
         log("readableWebSocketStream pipeTo error", err);
+        remoteSocketWrapper.close(err);
+        closeDataStream(webSocket);
     });
 
     return new Response(null, {
@@ -1160,206 +1300,732 @@ async function websvcExecutorTr(request) {
     });
 }
 
-function websvcStream(pipeServer, earlyDataHeader, log) {
-    let readableStreamCancel = false;
+function websvcStream(pipeServer, earlyDataHeader, log, onClose) {
+    let streamClosed = false;
+    let sourceClosed = false;
+    let draining = false;
+    let queuedBytes = 0;
+    let controllerRef;
+    const messageQueue = [];
+
+    const getMessageSize = (message) => {
+        if (message instanceof ArrayBuffer || message instanceof Uint8Array) return message.byteLength;
+        if (message instanceof Blob) return message.size;
+        if (typeof message === "string") return new TextEncoder().encode(message).byteLength;
+        return 0;
+    };
+
+    const normalizeMessage = async (message) => {
+        if (message instanceof ArrayBuffer) return new Uint8Array(message);
+        if (message instanceof Uint8Array) return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+        if (message instanceof Blob) return new Uint8Array(await message.arrayBuffer());
+        if (typeof message === "string") return new TextEncoder().encode(message);
+        throw new Error(`Unknown WS message type: ${typeof message}`);
+    };
+
+    const failStream = (error) => {
+        if (streamClosed) return;
+        streamClosed = true;
+        messageQueue.length = 0;
+        queuedBytes = 0;
+        onClose?.(error);
+        controllerRef?.error(error);
+    };
+
+    const drainQueue = async () => {
+        if (draining || streamClosed || !controllerRef) return;
+        draining = true;
+        try {
+            while (messageQueue.length && !streamClosed && controllerRef.desiredSize > 0) {
+                const item = messageQueue.shift();
+                const message = await normalizeMessage(item.message);
+                queuedBytes = Math.max(0, queuedBytes - item.size);
+                if (!streamClosed) controllerRef.enqueue(message);
+            }
+            if (sourceClosed && messageQueue.length === 0 && !streamClosed) {
+                streamClosed = true;
+                controllerRef.close();
+            }
+        } catch (error) {
+            failStream(error);
+        } finally {
+            draining = false;
+        }
+    };
+
+    const enqueueMessage = (message) => {
+        if (streamClosed || sourceClosed) return;
+        const size = getMessageSize(message);
+        const nextBytes = queuedBytes + size;
+        const nextItems = messageQueue.length + 1;
+        if (nextBytes > UPLOAD_QUEUE_MAX_BYTES || nextItems > UPLOAD_QUEUE_MAX_ITEMS) {
+            failStream(new Error(`WebSocket input queue overflow: ${nextBytes}B/${nextItems}`));
+            closeDataStream(pipeServer);
+            return;
+        }
+        queuedBytes = nextBytes;
+        messageQueue.push({ message, size });
+        drainQueue();
+    };
+
     const stream = new ReadableStream({
         start(controller) {
+            controllerRef = controller;
             pipeServer.addEventListener('message', (event) => {
-                const message = event.data;
-                controller.enqueue(message);
+                enqueueMessage(event.data);
             });
-
             pipeServer.addEventListener('close', () => {
-                closeDataStream(pipeServer);
-                controller.close();
+                if (streamClosed) return;
+                sourceClosed = true;
+                drainQueue();
             });
-
             pipeServer.addEventListener('error', (err) => {
                 log('pipeServer has error');
-                controller.error(err);
+                failStream(err);
             });
             const { earlyData, error } = b64ToBuf(earlyDataHeader);
             if (error) {
-                controller.error(error);
+                failStream(error);
             } else if (earlyData) {
-                controller.enqueue(earlyData);
+                enqueueMessage(earlyData);
             }
         },
-
         pull(controller) {
-            // if ws can stop read if stream is full, we can implement backpressure
+            return drainQueue();
         },
-
         cancel(reason) {
             log(`ReadableStream was canceled, due to ${reason}`)
-            readableStreamCancel = true;
+            if (streamClosed) return;
+            streamClosed = true;
+            messageQueue.length = 0;
+            queuedBytes = 0;
+            onClose?.(reason);
             closeDataStream(pipeServer);
         }
     });
-
     return stream;
 }
 
-async function handleTPOut(remoteS, addressRemote, portRemote, rawClientData, pipe, channelResponseHeader, log, addressType) {
+function createRemoteSocketWrapper(log, onError) {
+    return {
+        value: null,
+        writer: null,
+        connectingPromise: null,
+        retryPromise: null,
+        retryBarrier: null,
+        uploadQueue: [],
+        uploadTimer: null,
+        draining: false,
+        activeBatchBytes: 0,
+        activeBatchItems: 0,
+        idleResolvers: [],
+        queuedBytes: 0,
+        generation: 0,
+        closed: false,
+        lastError: null,
+        setSocket(socket) {
+            if (this.closed) {
+                try { socket.close(); } catch (error) { }
+                throw new Error('remote socket wrapper is closed');
+            }
+            const oldSocket = this.value;
+            if (this.writer) {
+                try { this.writer.releaseLock(); } catch (error) { }
+            }
+            this.writer = null;
+            this.value = socket;
+            this.generation++;
+            if (oldSocket && oldSocket !== socket) {
+                try { oldSocket.close(); } catch (error) { }
+            }
+            return this.generation;
+        },
+        write(chunk) {
+            const data = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            if (data.byteLength === 0) return;
+            const nextBytes = this.queuedBytes + data.byteLength;
+            const nextItems = this.uploadQueue.length + this.activeBatchItems + 1;
+            if (nextBytes > UPLOAD_QUEUE_MAX_BYTES || nextItems > UPLOAD_QUEUE_MAX_ITEMS) {
+                const error = new Error(`upload queue overflow: ${nextBytes}B/${nextItems}`);
+                this.close(error);
+                throw error;
+            }
+            this.queuedBytes = nextBytes;
+            this.uploadQueue.push(data);
+            if (this.queuedBytes >= UPLOAD_BATCH_TARGET_BYTES) {
+                if (this.uploadTimer) clearTimeout(this.uploadTimer);
+                this.uploadTimer = null;
+                this.drain();
+            } else if (!this.uploadTimer && !this.draining) {
+                this.uploadTimer = setTimeout(() => {
+                    this.uploadTimer = null;
+                    this.drain();
+                }, 1);
+            }
+        },
+        async drain() {
+            if (this.draining || this.closed) return;
+            this.draining = true;
+            try {
+                while (this.uploadQueue.length && !this.closed) {
+                    if (this.connectingPromise) await this.connectingPromise;
+                    if (this.closed || !this.value) throw new Error('remote socket is not available');
+                    if (!this.writer) this.writer = this.value.writable.getWriter();
 
-    async function connectAndWrite(address, port, socks = false) {
-        const tcpS = socks ? await serviceCall(addressType, address, port, log) : connect({ hostname: address, port: port, servername: addressRemote });
-        remoteS.value = tcpS;
-        log(`[connectAndWrite]--> s5:${socks} connected to ${address}:${port}`);
-        const writer = tcpS.writable.getWriter();
-        await writer.write(rawClientData);
-        writer.releaseLock();
+                    let batchBytes = 0;
+                    let batchItems = 0;
+                    while (batchItems < this.uploadQueue.length) {
+                        const nextLength = this.uploadQueue[batchItems].byteLength;
+                        if (batchItems > 0 && batchBytes + nextLength > UPLOAD_BATCH_TARGET_BYTES) break;
+                        batchBytes += nextLength;
+                        batchItems++;
+                        if (batchBytes >= UPLOAD_BATCH_TARGET_BYTES) break;
+                    }
+
+                    let batch;
+                    if (batchItems === 1) {
+                        batch = this.uploadQueue.shift();
+                    } else {
+                        batch = new Uint8Array(batchBytes);
+                        let offset = 0;
+                        for (let index = 0; index < batchItems; index++) {
+                            const item = this.uploadQueue.shift();
+                            batch.set(item, offset);
+                            offset += item.byteLength;
+                        }
+                    }
+                    this.activeBatchBytes = batchBytes;
+                    this.activeBatchItems = batchItems;
+                    await this.writer.write(batch);
+                    this.queuedBytes = Math.max(0, this.queuedBytes - batchBytes);
+                    this.activeBatchBytes = 0;
+                    this.activeBatchItems = 0;
+                }
+            } catch (error) {
+                this.close(error);
+            } finally {
+                this.draining = false;
+                if (this.uploadQueue.length && !this.closed) this.drain();
+                else this.resolveIdle();
+            }
+        },
+        resolveIdle() {
+            if (this.uploadQueue.length || this.draining || this.activeBatchItems) return;
+            const resolvers = this.idleResolvers;
+            this.idleResolvers = [];
+            for (const resolve of resolvers) resolve();
+        },
+        async waitForIdle() {
+            if (this.uploadQueue.length || this.draining || this.activeBatchItems) {
+                await new Promise(resolve => this.idleResolvers.push(resolve));
+            }
+            if (this.lastError) throw this.lastError;
+        },
+        async writeAndWait(chunk) {
+            this.write(chunk);
+            await this.waitForIdle();
+        },
+        async closeGracefully() {
+            if (this.closed) return;
+            if (this.uploadTimer) clearTimeout(this.uploadTimer);
+            this.uploadTimer = null;
+            this.drain();
+            let timeoutId;
+            try {
+                await Promise.race([
+                    this.waitForIdle(),
+                    new Promise(resolve => {
+                        timeoutId = setTimeout(resolve, UPLOAD_DRAIN_TIMEOUT_MS);
+                    })
+                ]);
+            } finally {
+                if (timeoutId) clearTimeout(timeoutId);
+                this.close();
+            }
+        },
+        async writeInitial(chunk) {
+            const data = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            if (this.closed || !this.value) throw new Error('remote socket is not available');
+            if (!this.writer) this.writer = this.value.writable.getWriter();
+            if (data.byteLength > 0) await this.writer.write(data);
+        },
+        startReconnect() {
+            if (this.retryBarrier || this.closed) return;
+            let resolveBarrier;
+            const barrier = new Promise(resolve => {
+                resolveBarrier = resolve;
+            });
+            this.retryBarrier = { promise: barrier, resolve: resolveBarrier };
+            this.connectingPromise = barrier;
+        },
+        finishReconnect() {
+            if (!this.retryBarrier) return;
+            const barrier = this.retryBarrier;
+            this.retryBarrier = null;
+            if (this.connectingPromise === barrier.promise) this.connectingPromise = null;
+            barrier.resolve();
+        },
+        close(reason) {
+            if (this.closed) return;
+            this.closed = true;
+            this.generation++;
+            if (reason) {
+                this.lastError ||= reason instanceof Error ? reason : new Error(String(reason));
+                log(`[remoteSocketWrapper]--> close: ${reason.message || reason}`);
+                try { onError?.(reason); } catch (error) { }
+            }
+            if (this.uploadTimer) clearTimeout(this.uploadTimer);
+            this.uploadTimer = null;
+            this.uploadQueue = [];
+            this.queuedBytes = 0;
+            this.activeBatchBytes = 0;
+            this.activeBatchItems = 0;
+            if (this.writer) {
+                try { this.writer.releaseLock(); } catch (error) { }
+            }
+            this.writer = null;
+            if (this.value) {
+                try { this.value.close(); } catch (error) { }
+            }
+            this.value = null;
+            this.connectingPromise = null;
+            this.retryPromise = null;
+            if (this.retryBarrier) this.retryBarrier.resolve();
+            this.retryBarrier = null;
+            this.resolveIdle();
+        }
+    };
+}
+
+async function waitSocketOpened(socket, timeoutMs = TCP_CONNECT_TIMEOUT_MS) {
+    if (!socket.opened) return socket;
+    let timeoutId;
+    try {
+        await Promise.race([
+            socket.opened,
+            new Promise((resolve, reject) => {
+                timeoutId = setTimeout(() => reject(new Error(`TCP connection timeout after ${timeoutMs}ms`)), timeoutMs);
+            })
+        ]);
+        return socket;
+    } catch (error) {
+        try { socket.close(); } catch (closeError) { }
+        throw error;
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+    }
+}
+
+async function connectTcpSocket(address, port, concurrency = TCP_DIRECT_CONCURRENCY, timeoutMs = TCP_CONNECT_TIMEOUT_MS, log) {
+    const attemptCount = Math.max(1, Math.floor(Number(concurrency) || 1));
+    const attempts = Array.from({ length: attemptCount }, async () => {
+        const socket = connect({ hostname: address, port: port }, { allowHalfOpen: true });
+        await waitSocketOpened(socket, timeoutMs);
+        return socket;
+    });
+    let winner;
+    try {
+        winner = await Promise.any(attempts);
+        return winner;
+    } catch (error) {
+        const errors = Array.isArray(error?.errors) ? error.errors : [error];
+        const details = errors.map((item, index) => `#${index + 1} ${item?.message || item}`).join('; ');
+        log?.(`[connectTcpSocket]--> all ${attemptCount} attempts failed for ${address}:${port}: ${details}`);
+        throw new Error(`TCP connection failed for ${address}:${port}: ${details}`);
+    } finally {
+        if (winner) {
+            for (const attempt of attempts) {
+                attempt.then((socket) => {
+                    if (socket !== winner) {
+                        try { socket.close(); } catch (error) { }
+                    }
+                }).catch(() => { });
+            }
+        }
+    }
+}
+
+async function handleTPOut(remoteS, addressRemote, portRemote, rawClientData, pipe, channelResponseHeader, log, addressType, config) {
+
+    async function connectAndWrite(address, port, socks = false, concurrency = config.tcpDirectConcurrency) {
+        const connectTask = socks
+            ? serviceCall(addressType, address, port, config)
+            : connectTcpSocket(address, port, concurrency, config.tcpConnectTimeout, log);
+        if (!remoteS.retryBarrier) remoteS.connectingPromise = connectTask;
+        let tcpS;
+        try {
+            tcpS = await connectTask;
+            if (!tcpS) throw new Error('TCP connection failed');
+            remoteS.setSocket(tcpS);
+            tcpS.closed.catch((error) => {
+                log(`[connectAndWrite]--> tcp closed error: ${error.message || error}`);
+            });
+            log(`[connectAndWrite]--> s5:${socks} connected to ${address}:${port}`);
+            await remoteS.writeInitial(rawClientData);
+            remoteS.finishReconnect();
+        } finally {
+            if (remoteS.connectingPromise === connectTask) remoteS.connectingPromise = null;
+        }
         return tcpS;
     }
 
     async function retry() {
-        const finalTargetHost = paddr || addressRemote;
-        const finalTargetPort = pnum || portRemote;
-        const tcpS = s5Enable ? await connectAndWrite(finalTargetHost, finalTargetPort, true) : await connectAndWrite(finalTargetHost, finalTargetPort);
-        log(`[retry]--> s5:${s5Enable} connected to ${finalTargetHost}:${finalTargetPort}`);
-        tcpS.closed.catch(error => {
-            log('[retry]--> tcpS closed error', error);
-        }).finally(() => {
-            closeDataStream(pipe);
-        })
-        transferDataStream(tcpS, pipe, channelResponseHeader, null, log);
+        const finalHost = config.paddr || addressRemote;
+        const finalPort = config.pnum || portRemote;
+        const tcpS = config.s5Enable ? await connectAndWrite(finalHost, finalPort, true) : await connectAndWrite(finalHost, finalPort, false, config.tcpProxyConcurrency);
+        log(`[retry]--> s5:${config.s5Enable} connected to ${finalHost}:${finalPort}`);
+        await transferDataStream(tcpS, pipe, channelResponseHeader, null, log, remoteS, remoteS.generation, true);
     }
 
     async function nat64() {
-        const finalTargetHost = await resolveDomainToRouteX(addressRemote);
-        const finalTargetPort = portRemote;
-        const tcpS = s5Enable ? await connectAndWrite(finalTargetHost, finalTargetPort, true) : await connectAndWrite(finalTargetHost, finalTargetPort);
-        log(`[nat64]--> s5:${s5Enable} connected to ${finalTargetHost}:${finalTargetPort}`);
-        tcpS.closed.catch(error => {
-            log('[nat64]--> tcpS closed error', error);
-        }).finally(() => {
-            closeDataStream(pipe);
-        })
-        transferDataStream(tcpS, pipe, channelResponseHeader, null, log);
+        const finalHost = await resolveDomainToRouteX(addressRemote, config);
+        const finalPort = portRemote;
+        const tcpS = config.s5Enable ? await connectAndWrite(finalHost, finalPort, true) : await connectAndWrite(finalHost, finalPort, false, config.tcpDirectConcurrency);
+        log(`[nat64]--> s5:${config.s5Enable} connected to ${finalHost}:${finalPort}`);
+        await transferDataStream(tcpS, pipe, channelResponseHeader, null, log, remoteS, remoteS.generation, true);
     }
 
     async function finalStep() {
-        try {
-            if (p64) {
+        if (remoteS.retryPromise) return remoteS.retryPromise;
+        remoteS.startReconnect();
+        const retryTask = (async () => {
+            let ok;
+            if (config.p64) {
                 log('[finalStep] p64=true → try nat64() first, then retry() if nat64 fails');
-                const ok = await tryOnce(nat64, 'nat64');
-                if (!ok) await tryOnce(retry, 'retry');
+                ok = await tryOnce(nat64, 'nat64');
+                if (!ok) ok = await tryOnce(retry, 'retry');
             } else {
                 log('[finalStep] p64=false → try retry() first, then nat64() if retry fails');
-                const ok = await tryOnce(retry, 'retry');
-                if (!ok) await tryOnce(nat64, 'nat64');
+                ok = await tryOnce(retry, 'retry');
+                if (!ok) ok = await tryOnce(nat64, 'nat64');
             }
-        } catch (err) {
-            log('[finalStep] error:', err);
+            if (!ok) throw new Error('all retry connections failed');
+        })();
+        remoteS.retryPromise = retryTask;
+        try {
+            await retryTask;
+        } finally {
+            remoteS.finishReconnect();
+            if (remoteS.retryPromise === retryTask) remoteS.retryPromise = null;
         }
     }
 
     async function tryOnce(fn, tag) {
         try {
             const ok = await fn();
-            log(`[finalStep] ${tag} finished normally`);
+            log(`[tryOnce] ${tag} finished normally`);
             return true;
         } catch (err) {
-            log(`[finalStep] ${tag} failed:`, err);
+            log(`[tryOnce] ${tag} failed:`, err);
             return false;
         }
     }
 
-    const { finalTargetHost, finalTargetPort } = await getDomainToRouteX(addressRemote, portRemote, s5Enable, false);
-    const tcpS = await connectAndWrite(finalTargetHost, finalTargetPort, s5Enable ? true : false);
-    transferDataStream(tcpS, pipe, channelResponseHeader, finalStep, log);
-}
-
-async function transferDataStream(remoteS, pipe, channelResponseHeader, retry, log) {
-    let remoteChunkCount = 0;
-    let chunks = [];
-    let channelHeader = channelResponseHeader;
-    let hasIncomingData = false;
-    await remoteS.readable
-        .pipeTo(
-            new WritableStream({
-                start() {
-                },
-                async write(chunk, controller) {
-                    hasIncomingData = true;
-                    remoteChunkCount++;
-                    if (pipe.readyState !== WS_READY_STATE_OPEN) {
-                        controller.error(
-                            '[transferDataStream]--> pipe.readyState is not open, maybe close'
-                        );
-                    }
-                    if (channelHeader) {
-                        pipe.send(await new Blob([channelHeader, chunk]).arrayBuffer());
-                        channelHeader = null;
-                    } else {
-                        pipe.send(chunk);
-                    }
-                },
-                close() {
-                    log(`[transferDataStream]--> serviceCallion!.readable is close with hasIncomingData is ${hasIncomingData}`);
-                },
-                abort(reason) {
-                    console.error(`[transferDataStream]--> serviceCallion!.readable abort`, reason);
-                },
-            })
-        )
-        .catch((error) => {
-            console.error(`[transferDataStream]--> transferDataStream has exception `, error.stack || error);
+    const { finalHost, finalPort } = await getDomainToRouteX(addressRemote, portRemote, false, config);
+    const isDirectTarget = finalHost === addressRemote && Number(finalPort) === Number(portRemote);
+    const concurrency = isDirectTarget ? config.tcpDirectConcurrency : config.tcpProxyConcurrency;
+    let tcpS;
+    try {
+        tcpS = await connectAndWrite(finalHost, finalPort, config.s5Enable ? true : false, concurrency);
+    } catch (error) {
+        log(`[handleTPOut]--> Direct connection to ${finalHost}:${finalPort} failed; trying configured fallback: ${error.message || error}`);
+        try {
+            await finalStep();
+        } catch (fallbackError) {
+            log(`[handleTPOut]--> Fallback connection failed: ${fallbackError.message || fallbackError}`);
+            remoteS.close(fallbackError);
             closeDataStream(pipe);
-        });
-
-    if (hasIncomingData === false && typeof retry === 'function') {
-        log(`[transferDataStream]--> no data, invoke retry flow`);
-        retry();
+        }
+        return;
     }
+    const generation = remoteS.generation;
+    transferDataStream(tcpS, pipe, channelResponseHeader, finalStep, log, remoteS, generation).catch((error) => {
+        log(`[transferDataStream]--> unhandled error: ${error.message || error}`);
+        remoteS.close(error);
+        closeDataStream(pipe);
+    });
 }
 
-async function handleUPOut(pipe, channelResponseHeader, log) {
+function createDownlinkSender(pipe, channelResponseHeader, isActive) {
+    let responseHeader = channelResponseHeader;
+    let buffer = new Uint8Array(DOWNLOAD_CHUNK_MAX_BYTES);
+    let bufferLength = 0;
+    let flushTimer = null;
+    let sendChain = Promise.resolve();
+    let sendError = null;
+
+    const sendRaw = (chunk) => {
+        if (sendError) throw sendError;
+        if (!isActive() || pipe.readyState !== WS_READY_STATE_OPEN) {
+            throw new Error('pipe.readyState is not open');
+        }
+        if (responseHeader) {
+            const response = new Uint8Array(responseHeader.byteLength + chunk.byteLength);
+            response.set(responseHeader, 0);
+            response.set(chunk, responseHeader.byteLength);
+            responseHeader = null;
+            pipe.send(response);
+        } else {
+            pipe.send(chunk);
+        }
+    };
+
+    const queueSend = (chunk) => {
+        const sendTask = sendChain.then(() => sendRaw(chunk)).catch((error) => {
+            sendError ||= error;
+            throw error;
+        });
+        sendChain = sendTask.catch(() => { });
+        return sendTask;
+    };
+
+    const flush = async () => {
+        if (flushTimer) clearTimeout(flushTimer);
+        flushTimer = null;
+        if (bufferLength === 0) return sendChain;
+        const chunk = buffer.slice(0, bufferLength);
+        bufferLength = 0;
+        return queueSend(chunk);
+    };
+
+    const scheduleFlush = () => {
+        if (flushTimer || bufferLength === 0) return;
+        flushTimer = setTimeout(() => {
+            flushTimer = null;
+            flush().catch(() => closeDataStream(pipe));
+        }, DOWNLOAD_BUFFER_DELAY_MS);
+    };
+
+    return {
+        async send(data) {
+            if (sendError) throw sendError;
+            const chunk = data instanceof Uint8Array ? data : new Uint8Array(data);
+            let offset = 0;
+            while (offset < chunk.byteLength) {
+                const remaining = chunk.byteLength - offset;
+                if (bufferLength === 0 && remaining >= DOWNLOAD_CHUNK_MAX_BYTES) {
+                    const end = offset + DOWNLOAD_CHUNK_MAX_BYTES;
+                    await queueSend(chunk.subarray(offset, end));
+                    offset = end;
+                    continue;
+                }
+                const copyLength = Math.min(DOWNLOAD_CHUNK_MAX_BYTES - bufferLength, remaining);
+                buffer.set(chunk.subarray(offset, offset + copyLength), bufferLength);
+                bufferLength += copyLength;
+                offset += copyLength;
+                if (bufferLength === DOWNLOAD_CHUNK_MAX_BYTES) await flush();
+            }
+            scheduleFlush();
+        },
+        async stopAndFlush() {
+            if (flushTimer) clearTimeout(flushTimer);
+            flushTimer = null;
+            await flush();
+            await sendChain;
+            if (sendError) throw sendError;
+        }
+    };
+}
+
+async function transferDataStream(remoteS, pipe, channelResponseHeader, retry, log, remoteSocketWrapper, generation, throwOnNoData = false) {
+    let hasIncomingData = false;
+    let reader;
+    let useBYOB = false;
+    let readError = null;
+    const isCurrentSocket = () => !remoteSocketWrapper || remoteSocketWrapper.generation === generation;
+    const downlinkSender = createDownlinkSender(pipe, channelResponseHeader, isCurrentSocket);
+
+    try {
+        try {
+            reader = remoteS.readable.getReader({ mode: 'byob' });
+            useBYOB = true;
+        } catch (error) {
+            reader = remoteS.readable.getReader();
+        }
+
+        if (useBYOB) {
+            let readBuffer = new ArrayBuffer(64 * 1024);
+            while (true) {
+                const { done, value } = await reader.read(new Uint8Array(readBuffer));
+                if (!isCurrentSocket()) return;
+                if (done) break;
+                if (!value || value.byteLength === 0) {
+                    readBuffer = new ArrayBuffer(64 * 1024);
+                    continue;
+                }
+                hasIncomingData = true;
+                await downlinkSender.send(value);
+                readBuffer = value.buffer.byteLength >= 64 * 1024 ? value.buffer : new ArrayBuffer(64 * 1024);
+            }
+        } else {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (!isCurrentSocket()) return;
+                if (done) break;
+                if (!value || value.byteLength === 0) continue;
+                hasIncomingData = true;
+                await downlinkSender.send(value);
+            }
+        }
+        if (isCurrentSocket()) await downlinkSender.stopAndFlush();
+        log(`[transferDataStream]--> remote readable is close with hasIncomingData is ${hasIncomingData}`);
+    } catch (error) {
+        readError = error;
+    } finally {
+        if (isCurrentSocket() && pipe.readyState === WS_READY_STATE_OPEN) {
+            try { await downlinkSender.stopAndFlush(); } catch (error) { readError ||= error; }
+        }
+        try { await reader?.cancel(); } catch (error) { }
+        try { reader?.releaseLock(); } catch (error) { }
+        if (isCurrentSocket()) {
+            try { remoteS.close(); } catch (error) { }
+        }
+    }
+
+    if (!isCurrentSocket()) return;
+    if (hasIncomingData === false && typeof retry === 'function' && pipe.readyState === WS_READY_STATE_OPEN) {
+        log(`[transferDataStream]--> no data, invoke finalStep flow`);
+        await retry();
+        return;
+    }
+    if (hasIncomingData === false && throwOnNoData) {
+        remoteSocketWrapper?.startReconnect();
+        throw readError || new Error('remote connection closed without incoming data');
+    }
+    if (readError) log(`[transferDataStream]--> read error: ${readError.message || readError}`);
+    remoteSocketWrapper?.close(readError);
+    closeDataStream(pipe);
+}
+
+async function handleUPOut(pipe, channelResponseHeader, config, protocolType = 'vless') {
     let ischannelHeaderSent = false;
+    let pendingData = new Uint8Array(0);
+    let closed = false;
+    let closePromise = null;
+    const isTrojan = protocolType === xorDe(dataTypeTr, 'datatype');
+    const activeRequests = new Set();
     const transformStream = new TransformStream({
         start(controller) {
 
         },
         transform(chunk, controller) {
-            for (let index = 0; index < chunk.byteLength;) {
-                const lengthBuffer = chunk.slice(index, index + 2);
-                const udpPakcetLength = new DataView(lengthBuffer).getUint16(0);
-                const udpData = new Uint8Array(
-                    chunk.slice(index + 2, index + 2 + udpPakcetLength)
-                );
-                index = index + 2 + udpPakcetLength;
-                controller.enqueue(udpData);
+            const data = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            if (data.byteLength > 0) {
+                const merged = new Uint8Array(pendingData.byteLength + data.byteLength);
+                merged.set(pendingData, 0);
+                merged.set(data, pendingData.byteLength);
+                pendingData = merged;
             }
+
+            let index = 0;
+            while (index < pendingData.byteLength) {
+                if (isTrojan) {
+                    if (pendingData.byteLength - index < 1) break;
+                    const addressType = pendingData[index];
+                    let addressLength = 0;
+                    let addressIndex = index + 1;
+                    if (addressType === 1) {
+                        addressLength = 4;
+                    } else if (addressType === 4) {
+                        addressLength = 16;
+                    } else if (addressType === 3) {
+                        if (pendingData.byteLength < addressIndex + 1) break;
+                        addressLength = 1 + pendingData[addressIndex];
+                    } else {
+                        throw new Error(`invalid trojan UDP addressType: ${addressType}`);
+                    }
+
+                    const portIndex = addressIndex + addressLength;
+                    if (pendingData.byteLength < portIndex + 6) break;
+                    const port = (pendingData[portIndex] << 8) | pendingData[portIndex + 1];
+                    const udpPacketLength = (pendingData[portIndex + 2] << 8) | pendingData[portIndex + 3];
+                    if (pendingData[portIndex + 4] !== 0x0d || pendingData[portIndex + 5] !== 0x0a) {
+                        throw new Error('invalid trojan UDP delimiter');
+                    }
+                    const payloadIndex = portIndex + 6;
+                    if (pendingData.byteLength < payloadIndex + udpPacketLength) break;
+                    if (port !== 53) throw new Error('Trojan UDP proxy only enabled for DNS which is port 53');
+                    if (udpPacketLength === 0) throw new Error('invalid empty UDP packet');
+                    controller.enqueue({
+                        payload: pendingData.slice(payloadIndex, payloadIndex + udpPacketLength),
+                        responseHeader: pendingData.slice(index, portIndex + 2),
+                    });
+                    index = payloadIndex + udpPacketLength;
+                    continue;
+                }
+
+                if (pendingData.byteLength - index < 2) break;
+                const udpPacketLength = (pendingData[index] << 8) | pendingData[index + 1];
+                if (udpPacketLength === 0) throw new Error('invalid empty UDP packet');
+                if (pendingData.byteLength - index < udpPacketLength + 2) break;
+                controller.enqueue({ payload: pendingData.slice(index + 2, index + 2 + udpPacketLength) });
+                index += udpPacketLength + 2;
+            }
+            pendingData = index > 0 ? pendingData.slice(index) : pendingData;
         },
         flush(controller) {
+            if (pendingData.byteLength > 0) throw new Error(`incomplete UDP packet: ${pendingData.byteLength} bytes`);
         }
     });
 
-    transformStream.readable.pipeTo(new WritableStream({
-        async write(chunk) {
-            const resp = await fetch(durl, // dns server url
-                {
-                    method: 'POST',
-                    headers: {
-                        'content-type': 'application/dns-message',
-                    },
-                    body: chunk,
-                })
-            const dnsQueryResult = await resp.arrayBuffer();
-            const udpSize = dnsQueryResult.byteLength;
-            const udpSizeBuffer = new Uint8Array([(udpSize >> 8) & 0xff, udpSize & 0xff]);
-            if (pipe.readyState === WS_READY_STATE_OPEN) {
-                log(`doh success and dns message length is ${udpSize}`);
-                if (ischannelHeaderSent) {
-                    pipe.send(await new Blob([udpSizeBuffer, dnsQueryResult]).arrayBuffer());
-                } else {
-                    pipe.send(await new Blob([channelResponseHeader, udpSizeBuffer, dnsQueryResult]).arrayBuffer());
-                    ischannelHeaderSent = true;
+    const processingPromise = transformStream.readable.pipeTo(new WritableStream({
+        async write(packet) {
+            if (closed) throw new Error('DNS stream is closed');
+            const { payload, responseHeader } = packet;
+            const abortController = new AbortController();
+            activeRequests.add(abortController);
+            const timeoutId = setTimeout(() => abortController.abort(new Error('DoH request timeout')), 10000);
+            try {
+                const resp = await fetch(config.durl, // dns server url
+                    {
+                        method: 'POST',
+                        headers: {
+                            'content-type': 'application/dns-message',
+                            'accept': 'application/dns-message',
+                        },
+                        body: payload,
+                        signal: abortController.signal,
+                    });
+                if (!resp.ok) {
+                    try { await resp.body?.cancel(); } catch (error) { }
+                    throw new Error(`DoH request failed with status ${resp.status}`);
                 }
+                const dnsQueryResult = await resp.arrayBuffer();
+                const udpSize = dnsQueryResult.byteLength;
+                if (udpSize === 0 || udpSize > 65535) throw new Error(`invalid DoH response length: ${udpSize}`);
+                const udpSizeBuffer = new Uint8Array([(udpSize >> 8) & 0xff, udpSize & 0xff]);
+                if (!closed && pipe.readyState === WS_READY_STATE_OPEN) {
+                    log(`doh success and dns message length is ${udpSize}`);
+                    let response;
+                    if (isTrojan) {
+                        response = new Uint8Array(responseHeader.byteLength + 4 + dnsQueryResult.byteLength);
+                        response.set(responseHeader, 0);
+                        response[responseHeader.byteLength] = (udpSize >> 8) & 0xff;
+                        response[responseHeader.byteLength + 1] = udpSize & 0xff;
+                        response[responseHeader.byteLength + 2] = 0x0d;
+                        response[responseHeader.byteLength + 3] = 0x0a;
+                        response.set(new Uint8Array(dnsQueryResult), responseHeader.byteLength + 4);
+                    } else if (ischannelHeaderSent) {
+                        response = new Uint8Array(udpSizeBuffer.byteLength + dnsQueryResult.byteLength);
+                        response.set(udpSizeBuffer, 0);
+                        response.set(new Uint8Array(dnsQueryResult), udpSizeBuffer.byteLength);
+                    } else {
+                        response = new Uint8Array(channelResponseHeader.byteLength + udpSizeBuffer.byteLength + dnsQueryResult.byteLength);
+                        response.set(channelResponseHeader, 0);
+                        response.set(udpSizeBuffer, channelResponseHeader.byteLength);
+                        response.set(new Uint8Array(dnsQueryResult), channelResponseHeader.byteLength + udpSizeBuffer.byteLength);
+                        ischannelHeaderSent = true;
+                    }
+                    pipe.send(response);
+                }
+            } finally {
+                clearTimeout(timeoutId);
+                activeRequests.delete(abortController);
             }
         }
-    })).catch((error) => {
-        error('dns udp has error' + error)
+    })).catch((err) => {
+        error('dns udp has error' + err);
+        closeDataStream(pipe);
     });
 
     const writer = transformStream.writable.getWriter();
@@ -1370,95 +2036,214 @@ async function handleUPOut(pipe, channelResponseHeader, log) {
          * @param {Uint8Array} chunk
          */
         write(chunk) {
-            writer.write(chunk);
+            if (closed) return Promise.reject(new Error('DNS stream is closed'));
+            return writer.write(chunk);
+        },
+        close(reason) {
+            if (closePromise) return closePromise;
+            closed = true;
+            const closeError = reason instanceof Error ? reason : new Error(String(reason || 'DNS stream closed'));
+            for (const abortController of activeRequests) abortController.abort(closeError);
+            activeRequests.clear();
+            closePromise = (async () => {
+                try { await writer.close(); } catch (error) { }
+                try { writer.releaseLock(); } catch (error) { }
+                try { await processingPromise; } catch (error) { }
+            })();
+            return closePromise;
         }
     };
 }
 
-async function serviceCall(ipType, remoteIp, remotePort, log) {
-    const { username, password, hostname, port } = parsedS5;
-    const socket = connect({ hostname, port });
+async function serviceCall(ipType, remoteIp, remotePort, config) {
+    const { username, password, hostname, port } = config.parsedS5;
+    const socket = connect({ hostname, port }, { allowHalfOpen: true });
+    await waitSocketOpened(socket, config.tcpConnectTimeout);
     const writer = socket.writable.getWriter();
     const reader = socket.readable.getReader();
     const encoder = new TextEncoder();
+    let readBuffer = new Uint8Array(0);
+
+    const readBytes = async (length) => {
+        while (readBuffer.byteLength < length) {
+            const { done, value } = await reader.read();
+            if (done || !value) throw new Error("SOCKS5 connection closed during handshake");
+            const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+            const merged = new Uint8Array(readBuffer.byteLength + chunk.byteLength);
+            merged.set(readBuffer, 0);
+            merged.set(chunk, readBuffer.byteLength);
+            readBuffer = merged;
+        }
+        const result = readBuffer.slice(0, length);
+        readBuffer = readBuffer.slice(length);
+        return result;
+    };
+
+    const readSocksResponse = async () => {
+        const responseHeader = await readBytes(4);
+        if (responseHeader[0] !== 0x05) throw new Error("Invalid SOCKS5 response version");
+        if (responseHeader[1] !== 0x00) throw new Error(`SOCKS5 connection failed: ${responseHeader[1]}`);
+        if (responseHeader[2] !== 0x00) throw new Error("Invalid SOCKS5 reserved byte");
+        switch (responseHeader[3]) {
+            case 0x01:
+                await readBytes(4 + 2);
+                break;
+            case 0x03: {
+                const domainLength = (await readBytes(1))[0];
+                await readBytes(domainLength + 2);
+                break;
+            }
+            case 0x04:
+                await readBytes(16 + 2);
+                break;
+            default:
+                throw new Error(`Invalid SOCKS5 response address type: ${responseHeader[3]}`);
+        }
+    };
 
     const sendSocksGreeting = async () => {
-        const greeting = new Uint8Array([5, 2, 0, 2]);
+        const greeting = username && password
+            ? new Uint8Array([5, 2, 0, 2])
+            : new Uint8Array([5, 1, 0]);
         await writer.write(greeting);
     };
 
     const handleAuthResponse = async () => {
-        const res = (await reader.read()).value;
+        const res = await readBytes(2);
+        if (res[0] !== 0x05) throw new Error("Invalid SOCKS5 authentication version");
+        if (res[1] === 0xff) throw new Error("SOCKS5 has no acceptable authentication method");
         if (res[1] === 0x02) {
             if (!username || !password) {
                 throw new Error("Authentication required");
             }
+            const usernameBytes = encoder.encode(username);
+            const passwordBytes = encoder.encode(password);
+            if (usernameBytes.byteLength > 255 || passwordBytes.byteLength > 255) {
+                throw new Error("SOCKS5 username or password is too long");
+            }
             const authRequest = new Uint8Array([
-                1, username.length, ...encoder.encode(username),
-                password.length, ...encoder.encode(password)
+                1, usernameBytes.byteLength, ...usernameBytes,
+                passwordBytes.byteLength, ...passwordBytes
             ]);
             await writer.write(authRequest);
-            const authResponse = (await reader.read()).value;
+            const authResponse = await readBytes(2);
             if (authResponse[0] !== 0x01 || authResponse[1] !== 0x00) {
                 throw new Error("Authentication failed");
             }
-        }
+        } else if (res[1] !== 0x00) throw new Error(`Unsupported SOCKS5 authentication method: ${res[1]}`);
     };
 
     const sendSocksRequest = async () => {
         let DSTADDR;
-        switch (ipType) {
+        const addressType = getSocksAddressType(remoteIp, ipType);
+        switch (addressType) {
             case 1:
-                DSTADDR = new Uint8Array([1, ...remoteIp.split('.').map(Number)]);
+                DSTADDR = new Uint8Array([1, ...parseIPv4Address(remoteIp)]);
                 break;
-            case 2:
-                DSTADDR = new Uint8Array([3, remoteIp.length, ...encoder.encode(remoteIp)]);
+            case 2: {
+                const domainBytes = encoder.encode(remoteIp);
+                if (domainBytes.byteLength === 0 || domainBytes.byteLength > 255) {
+                    throw new Error("Invalid SOCKS5 domain length");
+                }
+                DSTADDR = new Uint8Array([3, domainBytes.byteLength, ...domainBytes]);
                 break;
+            }
             case 3:
-                DSTADDR = new Uint8Array([4, ...remoteIp.split(':').flatMap(x => [
-                    parseInt(x.slice(0, 2), 16), parseInt(x.slice(2), 16)
-                ])]);
+                DSTADDR = new Uint8Array([4, ...parseIPv6Address(remoteIp)]);
                 break;
             default:
                 throw new Error("Invalid address type");
         }
         const socksRequest = new Uint8Array([5, 1, 0, ...DSTADDR, remotePort >> 8, remotePort & 0xff]);
         await writer.write(socksRequest);
-
-        const response = (await reader.read()).value;
-        if (response[1] !== 0x00) {
-            throw new Error("Connection failed");
-        }
+        await readSocksResponse();
     };
 
     try {
         await sendSocksGreeting();
         await handleAuthResponse();
         await sendSocksRequest();
-    } catch (error) {
-        error(error.message);
-        return null;
+    } catch (err) {
+        try { socket.close(); } catch (error) { }
+        throw err;
     } finally {
-        writer.releaseLock();
-        reader.releaseLock();
+        try { writer.releaseLock(); } catch (error) { }
+        try { reader.releaseLock(); } catch (error) { }
     }
     return socket;
 }
 
+function getSocksAddressType(address, fallbackType) {
+    const value = String(address || '').replace(/^\[|\]$/g, '');
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) return 1;
+    if (value.includes(':')) return 3;
+    if (value) return 2;
+    return fallbackType;
+}
+
+function parseIPv4Address(address) {
+    const parts = String(address).split('.').map(Number);
+    if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) {
+        throw new Error("Invalid IPv4 address");
+    }
+    return parts;
+}
+
+function parseIPv6Address(address) {
+    let value = String(address || '').replace(/^\[|\]$/g, '').toLowerCase();
+    const doubleColonIndex = value.indexOf('::');
+    if (doubleColonIndex !== -1 && value.indexOf('::', doubleColonIndex + 1) !== -1) {
+        throw new Error("Invalid IPv6 address");
+    }
+
+    const convertIPv4Tail = (groups) => {
+        if (!groups.length || !groups[groups.length - 1].includes('.')) return groups;
+        const ipv4 = parseIPv4Address(groups.pop());
+        groups.push(((ipv4[0] << 8) | ipv4[1]).toString(16));
+        groups.push(((ipv4[2] << 8) | ipv4[3]).toString(16));
+        return groups;
+    };
+
+    let left = [];
+    let right = [];
+    if (doubleColonIndex === -1) {
+        left = convertIPv4Tail(value.split(':'));
+        if (left.length !== 8) throw new Error("Invalid IPv6 address");
+    } else {
+        left = convertIPv4Tail(value.slice(0, doubleColonIndex).split(':').filter(Boolean));
+        right = convertIPv4Tail(value.slice(doubleColonIndex + 2).split(':').filter(Boolean));
+        const missingGroups = 8 - left.length - right.length;
+        if (missingGroups < 1) throw new Error("Invalid IPv6 address");
+        left = [...left, ...new Array(missingGroups).fill('0'), ...right];
+    }
+
+    const result = new Uint8Array(16);
+    left.forEach((group, index) => {
+        if (!/^[0-9a-f]{1,4}$/.test(group)) throw new Error("Invalid IPv6 address");
+        const value = parseInt(group, 16);
+        result[index * 2] = value >> 8;
+        result[index * 2 + 1] = value & 0xff;
+    });
+    return result;
+}
+
 function handleRequestHeader(channelBuffer, id) {
-    if (channelBuffer.byteLength < 24) {
+    const data = channelBuffer instanceof Uint8Array ? channelBuffer : new Uint8Array(channelBuffer);
+    const length = data.byteLength;
+    if (length < 24) {
         return {
-            hasError: true,
-            message: 'invalid data',
+            hasError: false,
+            needMore: true,
         };
     }
 
-    const version = new Uint8Array(channelBuffer.slice(0, 1));
+    const version = data.slice(0, 1);
     let isValidUser = false;
     let isUDP = false;
-    const slicedBuffer = new Uint8Array(channelBuffer.slice(1, 17));
+    const slicedBuffer = data.slice(1, 17);
     const slicedBufferString = stringify(slicedBuffer);
-    const uuids = id.includes(',') ? id.split(",") : [id];
+    const userId = String(id || '');
+    const uuids = userId.includes(',') ? userId.split(",") : [userId];
 
     isValidUser = uuids.some(userUuid => slicedBufferString === userUuid.trim()) || uuids.length === 1 && slicedBufferString === uuids[0].trim();
     if (!isValidUser) {
@@ -1468,10 +2253,15 @@ function handleRequestHeader(channelBuffer, id) {
         };
     }
 
-    const optLength = new Uint8Array(channelBuffer.slice(17, 18))[0];
-    const command = new Uint8Array(
-        channelBuffer.slice(18 + optLength, 18 + optLength + 1)
-    )[0];
+    const optLength = data[17];
+    const commandIndex = 18 + optLength;
+    if (length < commandIndex + 4) {
+        return {
+            hasError: false,
+            needMore: true,
+        };
+    }
+    const command = data[commandIndex];
 
     if (command === 1) {
         isUDP = false;
@@ -1483,39 +2273,47 @@ function handleRequestHeader(channelBuffer, id) {
             message: `command ${command} is not support, command 01-tcp,02-udp,03-mux`,
         };
     }
-    const portIndex = 18 + optLength + 1;
-    const portBuffer = channelBuffer.slice(portIndex, portIndex + 2);
-    const portRemote = new DataView(portBuffer).getUint16(0);
+    const portIndex = commandIndex + 1;
+    const portRemote = (data[portIndex] << 8) | data[portIndex + 1];
 
     let addressIndex = portIndex + 2;
-    const addressBuffer = new Uint8Array(
-        channelBuffer.slice(addressIndex, addressIndex + 1)
-    );
-
-    const addressType = addressBuffer[0];
+    const addressType = data[addressIndex];
     let addressLength = 0;
     let addressValueIndex = addressIndex + 1;
     let addressValue = '';
     switch (addressType) {
         case 1:
             addressLength = 4;
-            addressValue = new Uint8Array(
-                channelBuffer.slice(addressValueIndex, addressValueIndex + addressLength)
-            ).join('.');
+            if (length < addressValueIndex + addressLength) {
+                return { hasError: false, needMore: true };
+            }
+            addressValue = data.slice(addressValueIndex, addressValueIndex + addressLength).join('.');
             break;
         case 2:
-            addressLength = new Uint8Array(
-                channelBuffer.slice(addressValueIndex, addressValueIndex + 1)
-            )[0];
+            if (length < addressValueIndex + 1) {
+                return { hasError: false, needMore: true };
+            }
+            addressLength = data[addressValueIndex];
             addressValueIndex += 1;
+            if (addressLength === 0) {
+                return { hasError: true, message: 'invalid domain data' };
+            }
+            if (length < addressValueIndex + addressLength) {
+                return { hasError: false, needMore: true };
+            }
             addressValue = new TextDecoder().decode(
-                channelBuffer.slice(addressValueIndex, addressValueIndex + addressLength)
+                data.slice(addressValueIndex, addressValueIndex + addressLength)
             );
             break;
         case 3:
             addressLength = 16;
+            if (length < addressValueIndex + addressLength) {
+                return { hasError: false, needMore: true };
+            }
             const dataView = new DataView(
-                channelBuffer.slice(addressValueIndex, addressValueIndex + addressLength)
+                data.buffer,
+                data.byteOffset + addressValueIndex,
+                addressLength
             );
             // 2001:0db8:85a3:0000:0000:8a2e:0370:7334
             const ipv6 = [];
@@ -1540,6 +2338,7 @@ function handleRequestHeader(channelBuffer, id) {
 
     return {
         hasError: false,
+        message: null,
         addressRemote: addressValue,
         portRemote,
         rawDataIndex: addressValueIndex + addressLength,
@@ -1550,43 +2349,47 @@ function handleRequestHeader(channelBuffer, id) {
 }
 
 async function handleRequestHeaderTr(buffer, id) {
-    if (buffer.byteLength < 56) {
+    const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    if (data.byteLength < 58) {
         return {
-            hasError: true,
-            message: "invalid data"
+            hasError: false,
+            needMore: true
         };
     }
     let crLfIndex = 56;
-    if (new Uint8Array(buffer.slice(56, 57))[0] !== 0x0d || new Uint8Array(buffer.slice(57, 58))[0] !== 0x0a) {
+    if (data[56] !== 0x0d || data[57] !== 0x0a) {
         return {
             hasError: true,
             message: "invalid header format (missing CR LF)"
         };
     }
-    const password = new TextDecoder().decode(buffer.slice(0, crLfIndex));
-    if (password !== sha256.sha224(id)) {
+    const password = sha256.sha224(id);
+    for (let i = 0; i < crLfIndex; i++) {
+        if (data[i] !== password.charCodeAt(i)) {
+            return {
+                hasError: true,
+                message: "invalid password"
+            };
+        }
+    }
+
+    const s5DataBuffer = data.slice(crLfIndex + 2);
+    if (s5DataBuffer.byteLength < 2) {
         return {
-            hasError: true,
-            message: "invalid password"
+            hasError: false,
+            needMore: true
         };
     }
 
-    const s5DataBuffer = buffer.slice(crLfIndex + 2);
-    if (s5DataBuffer.byteLength < 6) {
-        return {
-            hasError: true,
-            message: "invalid S5 request data"
-        };
-    }
-
-    const view = new DataView(s5DataBuffer);
+    const view = new DataView(s5DataBuffer.buffer, s5DataBuffer.byteOffset, s5DataBuffer.byteLength);
     const cmd = view.getUint8(0);
-    if (cmd !== 1) {
+    if (cmd !== 1 && cmd !== 3) {
         return {
             hasError: true,
-            message: "unsupported command, only TCP (CONNECT) is allowed"
+            message: "unsupported command, only TCP/UDP is allowed"
         };
     }
+    const isUDP = cmd === 3;
 
     const addressType = view.getUint8(1);
     let addressLength = 0;
@@ -1595,22 +2398,33 @@ async function handleRequestHeaderTr(buffer, id) {
     switch (addressType) {
         case 1:
             addressLength = 4;
-            address = new Uint8Array(
-                s5DataBuffer.slice(addressIndex, addressIndex + addressLength)
-            ).join(".");
+            if (s5DataBuffer.byteLength < addressIndex + addressLength) {
+                return { hasError: false, needMore: true };
+            }
+            address = s5DataBuffer.slice(addressIndex, addressIndex + addressLength).join(".");
             break;
         case 3:
-            addressLength = new Uint8Array(
-                s5DataBuffer.slice(addressIndex, addressIndex + 1)
-            )[0];
+            if (s5DataBuffer.byteLength < addressIndex + 1) {
+                return { hasError: false, needMore: true };
+            }
+            addressLength = s5DataBuffer[addressIndex];
             addressIndex += 1;
+            if (addressLength === 0) {
+                return { hasError: true, message: "invalid domain data" };
+            }
+            if (s5DataBuffer.byteLength < addressIndex + addressLength) {
+                return { hasError: false, needMore: true };
+            }
             address = new TextDecoder().decode(
                 s5DataBuffer.slice(addressIndex, addressIndex + addressLength)
             );
             break;
         case 4:
             addressLength = 16;
-            const dataView = new DataView(s5DataBuffer.slice(addressIndex, addressIndex + addressLength));
+            if (s5DataBuffer.byteLength < addressIndex + addressLength) {
+                return { hasError: false, needMore: true };
+            }
+            const dataView = new DataView(s5DataBuffer.buffer, s5DataBuffer.byteOffset + addressIndex, addressLength);
             const ipv6 = [];
             for (let i = 0; i < 8; i++) {
                 ipv6.push(dataView.getUint16(i * 2).toString(16));
@@ -1632,13 +2446,20 @@ async function handleRequestHeaderTr(buffer, id) {
     }
 
     const portIndex = addressIndex + addressLength;
-    const portBuffer = s5DataBuffer.slice(portIndex, portIndex + 2);
-    const portRemote = new DataView(portBuffer).getUint16(0);
+    if (s5DataBuffer.byteLength < portIndex + 4) {
+        return { hasError: false, needMore: true };
+    }
+    const portRemote = (s5DataBuffer[portIndex] << 8) | s5DataBuffer[portIndex + 1];
+    if (s5DataBuffer[portIndex + 2] !== 0x0d || s5DataBuffer[portIndex + 3] !== 0x0a) {
+        return { hasError: true, message: "invalid S5 request data (missing CR LF)" };
+    }
     return {
         hasError: false,
+        message: null,
         addressRemote: address,
         portRemote,
         rawClientData: s5DataBuffer.slice(portIndex + 4),
+        isUDP,
         addressType: addressType
     };
 }
@@ -1652,7 +2473,6 @@ function closeDataStream(socket) {
         console.error('closeDataStream error', error);
     }
 }
-
 
 /** -------------------home page-------------------------------- */
 async function login(request, env) {
