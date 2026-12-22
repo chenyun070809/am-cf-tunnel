@@ -1,0 +1,14 @@
+name = "26new"
+main = "_worker.js"
+compatibility_date = "2026-01-05"
+keep_vars = true
+
+[[kv_namespaces]]
+binding = "amclubs"
+id = "da94b10c3924477db215655ccc47b23f"
+
+
+
+
+
+
